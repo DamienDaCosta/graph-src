@@ -58,8 +58,36 @@ trend line in the next palette colour after the plotted series.
    The legend lists categories for these, and sits to the right on wide
    frames or below on square and portrait.
 5. **Size**: slide 1920×1080, post 1200×675, square or portrait.
-6. Export PNG (2× retina), SVG (vector, opens in Figma), or Copy the
-   PNG to the clipboard.
+6. **Animation**: Animate graph on/off (default on), Duration (1.5s),
+   Replay. The build-in plays in the preview when the chart changes and
+   on Replay; other edits jump to the end state.
+7. Export PNG (2× retina), SVG (vector, opens in Figma), Copy the PNG to
+   the clipboard, or **Export for Framer** (below).
+
+## Export for Framer
+
+"Export for Framer" opens a sheet with a live preview and the embed code.
+The snippet is a self-contained HTML block: a wrapper with the chart's
+aspect ratio and an inline SVG that fills it, plus a few lines of script.
+
+- No footer, no builder UI, transparent background; fonts come from the
+  host page (Roobert first, then system faces).
+- The animation is CSS inside the SVG, paused until the script adds the
+  `play` class the first time the chart is at least 35% in view, once.
+  No replay on scrolling away and back. `prefers-reduced-motion` shows
+  the finished chart at once.
+- Paste into a Framer **Embed** component set to HTML. Size the Embed by
+  width; height follows the chart's aspect ratio. The PNG and SVG
+  exports are unchanged and stay static.
+
+The build-in is one left-to-right reveal for every chart type: the marks
+(lines, areas, dots, bars, slices, rings, value labels) sit inside an SVG
+clip-path whose rectangle scales from the graph's leftmost point to its
+rightmost, so lines draw along their path, areas follow their line, bars
+appear in horizontal order. Grid, axes, ticks, heading, legend and footer
+stay still. Easing is an ease-out cubic; the CSS lives in `render.js`
+(`animationCSS`).
+
 
 Number format is detected from the data: cells containing `%`, `$` or
 `€` format the axis accordingly. Settings and the last dataset are
@@ -106,9 +134,11 @@ build time). Export the arrow from Figma as SVG and drop it in as
   logo). `src/lib/radial.js` draws pie / doughnut / semi-circle /
   radial bar / dumbbell into the same box; `src/lib/measure.js` is the
   shared text measurer.
-- `src/lib/render.js` — two renderers for the same scene: SVG (preview
-  and SVG export) and canvas (PNG at any pixel ratio, vectors redrawn,
-  no raster upscaling). Preview and export always match.
+- `src/lib/render.js` — two renderers for the same scene: SVG (preview,
+  SVG export and the Framer embed; `opts.animate` adds the build-in CSS)
+  and canvas (PNG at any pixel ratio, vectors redrawn, no raster
+  upscaling). Preview and export always match.
+- `src/lib/embed.js` — builds the self-contained Framer snippet.
 - `src/lib/themes.js` — brand themes and chart font.
 - `src/components/Panel.jsx` — panel rows shared with the dithering app
   (Section, SliderRow, SelectRow, Swatch, Segmented) plus TextRow,

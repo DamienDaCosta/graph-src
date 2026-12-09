@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Section, SliderRow, SelectRow, Swatch, TextRow, TextAreaRow, ToggleRow,
+  Section, Subsection, SliderRow, SelectRow, Swatch, TextRow, TextAreaRow, ToggleRow,
 } from './components/Panel.jsx';
 import { PaletteList } from './components/PaletteList.jsx';
 import { parseTable } from './lib/data.js';
 import { buildScene } from './lib/scene.js';
 import { sceneToSVG, sceneToCanvas } from './lib/render.js';
+import { buildEmbed, embedPreviewDocument } from './lib/embed.js';
+import { FramerExport } from './components/FramerExport.jsx';
 import { THEMES, THEME_KEYS, cloneTheme } from './lib/themes.js';
 
-const STORAGE_KEY = 'span-graph:v9';
+const STORAGE_KEY = 'span-graph:v10';
 
 // Settings and defaults follow the Figma "Graph Tool" panel (-bydamien, node 58:52).
 const SIZES = [
@@ -33,6 +35,7 @@ const TYPES = [
 ];
 
 const XY = ['line', 'dots', 'area', 'bar', 'hbar', 'scatter'];
+const LINEISH = ['line', 'dots', 'area'];
 
 const DEFAULTS = {
   data: '',
@@ -43,6 +46,8 @@ const DEFAULTS = {
   subtitle: '',
   source: '',
   titleSize: 64,
+  titleWeight: 400, // 300 = light heading
+  titleLines: 0,    // most heading lines before the size steps down (0 = any)
   tickSize: 24,
   legend: true,
   footer: true,
@@ -59,9 +64,20 @@ const DEFAULTS = {
   trend: true,
   zero: true,
   vGrid: true,
+  hGrid: true,
+  padScale: 1,      // frame inset × this (1–3)
+  endDot: false,    // line types: ringed dot on each line's last point
+  endValue: false,  // line types: last value beside it
+  endName: false,   // line types: series name beside it (replaces the legend)
+  hbarGroup: false, // horizontal bars: draw every series, grouped
+  y2Cols: [],       // line types: series read against a right-hand axis
+  y2Label: '',
   // Size
   width: 1920,
   height: 1080,
+  // Animation
+  animate: true,
+  animDuration: 1.5,
   // Theme
   theme: 'light',
   colors: cloneTheme('light'),
@@ -98,6 +114,9 @@ export default function App() {
   const [status, setStatus] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef(null);
+  const previewRef = useRef(null);
+  const [replayNonce, setReplayNonce] = useState(0);
+  const [framerOpen, setFramerOpen] = useState(false);
 
   const set = useCallback((key, value) => setSettings((s) => ({ ...s, [key]: value })), []);
   const setColor = useCallback((key, value) => setSettings((s) => ({ ...s, colors: { ...s.colors, [key]: value } })), []);
@@ -123,7 +142,7 @@ export default function App() {
   const loadData = useCallback((text, origin) => {
     if (!looksLikeTable(text)) { setStatus('Need at least two columns'); return; }
     const { cols, rows } = parseTable(text);
-    setSettings((s) => ({ ...s, data: text, xCol: cols[0], yCols: cols.slice(1) }));
+    setSettings((s) => ({ ...s, data: text, xCol: cols[0], yCols: cols.slice(1), y2Cols: [] })); // new data starts with every series on the left
     setStatus(`${origin} · ${rows.length} rows × ${cols.length} columns`);
   }, []);
 
@@ -178,6 +197,32 @@ export default function App() {
   // ---------- scene ----------
   const scene = useMemo(() => (hasData ? buildScene({ ...settings, xCol }) : null), [settings, xCol, hasData, fontsReady]);
   const svg = useMemo(() => (scene ? sceneToSVG(scene) : ''), [scene]);
+  const previewSvg = useMemo(
+    () => (scene ? sceneToSVG(scene, settings.animate ? { animate: { duration: settings.animDuration }, id: 'preview' } : {}) : ''),
+    [scene, settings.animate, settings.animDuration],
+  );
+
+  // ---------- preview playback ----------
+  // The build-in animation plays when the chart itself changes (data, type,
+  // columns), when animation is switched on, and on Replay. Other edits
+  // (text, colours, sizes) jump straight to the end state so typing stays calm.
+  const shapeKey = `${settings.type}|${settings.data}|${xCol}|${settings.yCols.join(',')}|${settings.animate}`;
+  const lastShape = useRef('');
+  const lastReplay = useRef(0);
+  useEffect(() => {
+    const el = previewRef.current?.querySelector('svg');
+    if (!el || !settings.animate) { lastShape.current = shapeKey; return; }
+    const fresh = shapeKey !== lastShape.current;
+    lastShape.current = shapeKey;
+    el.classList.remove('play', 'instant');
+    el.classList.add('reset');
+    void el.getBoundingClientRect(); // flush: animations are dropped, then re-created from 0
+    el.classList.remove('reset');
+    if (!fresh && replayNonce === lastReplay.current) el.classList.add('instant');
+    lastReplay.current = replayNonce;
+    el.classList.add('play');
+  }, [previewSvg, shapeKey, replayNonce, settings.animate]);
+  const replay = () => setReplayNonce((n) => n + 1);
   const baseName = slugify(settings.title) || 'span-graph';
 
   // ---------- export ----------
@@ -213,12 +258,35 @@ export default function App() {
           <TextRow label="Title" value={settings.title} placeholder="Heading" onChange={(v) => set('title', v)} />
           <TextRow label="Subtitle" value={settings.subtitle} placeholder="Sub-heading" onChange={(v) => set('subtitle', v)} />
           <TextRow label="Source" value={settings.source} placeholder="Source: …" onChange={(v) => set('source', v)} />
-          <SliderRow label="Heading size" value={settings.titleSize} min={32} max={120} step={1} decimals={0}
-            onChange={(v) => set('titleSize', v)} />
-          <SliderRow label="Axis text size" value={settings.tickSize} min={12} max={40} step={1} decimals={0}
-            onChange={(v) => set('tickSize', v)} />
-          <ToggleRow label="Legend" value={settings.legend} onChange={(v) => set('legend', v)} />
-          <ToggleRow label="Footer" value={settings.footer} onChange={(v) => set('footer', v)} />
+
+          <Subsection id="typography" title="Typography">
+            <SliderRow label="Heading size" value={settings.titleSize} min={32} max={120} step={1} decimals={0}
+              onChange={(v) => set('titleSize', v)} />
+            <SelectRow
+              ariaLabel="Heading lines"
+              value={String(settings.titleLines || 0)}
+              options={[
+                { value: '0', label: 'Heading lines – auto' },
+                { value: '1', label: 'Heading lines – 1' },
+                { value: '2', label: 'Heading lines – 2' },
+                { value: '3', label: 'Heading lines – 3' },
+              ]}
+              onChange={(v) => set('titleLines', Number(v))}
+            />
+            <ToggleRow label="Light heading" value={settings.titleWeight === 300}
+              onChange={(v) => set('titleWeight', v ? 300 : 400)} />
+            <SliderRow label="Axis text size" value={settings.tickSize} min={12} max={40} step={1} decimals={0}
+              onChange={(v) => set('tickSize', v)} />
+          </Subsection>
+
+          <Subsection id="layout" title="Layout">
+            {!(settings.endName && LINEISH.includes(settings.type)) && (
+              <ToggleRow label="Legend" value={settings.legend} onChange={(v) => set('legend', v)} />
+            )}
+            <ToggleRow label="Footer" value={settings.footer} onChange={(v) => set('footer', v)} />
+            <SliderRow label="Padding" value={settings.padScale} min={1} max={3} step={0.1} decimals={1}
+              onChange={(v) => set('padScale', v)} />
+          </Subsection>
         </Section>
 
         <Section title="Graph">
@@ -271,11 +339,44 @@ export default function App() {
           {XY.includes(settings.type) && !['bar', 'hbar'].includes(settings.type) && (
             <ToggleRow label="Trend line" value={settings.trend} onChange={(v) => set('trend', v)} />
           )}
-          {(XY.includes(settings.type) || settings.type === 'dumbbell') && settings.type !== 'hbar' && (
-            <ToggleRow label="Start at zero" value={settings.zero} onChange={(v) => set('zero', v)} />
+          {settings.type === 'hbar' && settings.yCols.length > 1 && (
+            <ToggleRow label="Group series" value={settings.hbarGroup} onChange={(v) => set('hbarGroup', v)} />
           )}
-          {XY.includes(settings.type) && settings.type !== 'hbar' && (
-            <ToggleRow label="Vertical grid" value={settings.vGrid} onChange={(v) => set('vGrid', v)} />
+          {((XY.includes(settings.type) && settings.type !== 'hbar') || settings.type === 'dumbbell') && (
+            <Subsection id="grid-scale" title="Grid & scale">
+              <ToggleRow label="Start at zero" value={settings.zero} onChange={(v) => set('zero', v)} />
+              {XY.includes(settings.type) && (
+                <>
+                  <ToggleRow label="Vertical grid" value={settings.vGrid} onChange={(v) => set('vGrid', v)} />
+                  <ToggleRow label="Horizontal grid" value={settings.hGrid} onChange={(v) => set('hGrid', v)} />
+                </>
+              )}
+            </Subsection>
+          )}
+          {LINEISH.includes(settings.type) && (
+            <Subsection id="line-ends" title="Line ends">
+              <ToggleRow label="End dot" value={settings.endDot} onChange={(v) => set('endDot', v)} />
+              <ToggleRow label="End value" value={settings.endValue} onChange={(v) => set('endValue', v)} />
+              <ToggleRow label="End name" value={settings.endName} onChange={(v) => set('endName', v)} />
+            </Subsection>
+          )}
+          {LINEISH.includes(settings.type) && settings.yCols.length > 1 && (
+            <Subsection id="right-axis" title="Right axis">
+              {settings.yCols.map((c, i) => (
+                <ToggleRow
+                  key={`y2-${c}`}
+                  label={c}
+                  dot={settings.colors.palette[i % settings.colors.palette.length]}
+                  value={(settings.y2Cols || []).includes(c)}
+                  onChange={(on) => setSettings((s) => ({
+                    ...s, y2Cols: on ? [...(s.y2Cols || []), c] : (s.y2Cols || []).filter((x) => x !== c),
+                  }))}
+                />
+              ))}
+              {(settings.y2Cols || []).some((c) => settings.yCols.includes(c)) && (
+                <TextRow label="Right label" value={settings.y2Label} placeholder="None" onChange={(v) => set('y2Label', v)} />
+              )}
+            </Subsection>
           )}
         </Section>
 
@@ -291,12 +392,24 @@ export default function App() {
           />
         </Section>
 
+        <Section title="Animation">
+          <ToggleRow label="Animate graph" value={settings.animate} onChange={(v) => set('animate', v)} />
+          {settings.animate && (
+            <SliderRow label="Duration" value={settings.animDuration} min={0.5} max={4} step={0.1} decimals={1}
+              onChange={(v) => set('animDuration', v)} />
+          )}
+          {settings.animate && (
+            <button type="button" className="export-secondary" disabled={!scene} onClick={replay}>Replay animation</button>
+          )}
+        </Section>
+
         <div className="export-stack">
           <button type="button" className="export-primary" disabled={!scene} onClick={exportPNG}>Export PNG</button>
           <div className="export-pair">
             <button type="button" className="export-secondary" disabled={!scene} onClick={copyPNG}>Copy</button>
             <button type="button" className="export-secondary" disabled={!scene} onClick={exportSVG}>SVG</button>
           </div>
+          <button type="button" className="export-secondary" disabled={!scene} onClick={() => setFramerOpen(true)}>Export for Framer</button>
         </div>
       </aside>
 
@@ -309,6 +422,7 @@ export default function App() {
       >
         {scene ? (
           <div
+            ref={previewRef}
             className="preview-box"
             style={{
               aspectRatio: `${settings.width} / ${settings.height}`,
@@ -316,7 +430,7 @@ export default function App() {
             }}
             title="Drop or paste new data to replace"
             // SVG is generated from our own scene; text content is escaped in render.js
-            dangerouslySetInnerHTML={{ __html: svg }}
+            dangerouslySetInnerHTML={{ __html: previewSvg }}
           />
         ) : (
           <button
@@ -364,8 +478,16 @@ export default function App() {
         </Section>
       </aside>
 
+      {framerOpen && scene && (
+        <FramerExport
+          build={() => buildEmbed({ ...settings, xCol })}
+          previewDoc={embedPreviewDocument}
+          onClose={() => setFramerOpen(false)}
+        />
+      )}
+
       <footer className="credits">
-        <span className="credits-version">v0.3</span>
+        <span className="credits-version">v0.4</span>
         <span className="credits-app">Span Graph tool</span>
         <span className="credits-by">
           by{' '}

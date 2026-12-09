@@ -73,3 +73,28 @@ export function niceTicks(min, max, count = 5) {
   for (let v = lo; v <= hi + step / 2; v += step) ticks.push(+v.toFixed(10));
   return { ticks, lo, hi, step };
 }
+
+/**
+ * Ticks for a second axis with exactly `intervals` steps, so its labels sit
+ * on the left axis's gridlines. Steps are 1 / 2 / 2.5 / 5 × 10ⁿ.
+ */
+export function alignedTicks(min, max, intervals) {
+  if (min === max) { min -= 1; max += 1; }
+  const raw = (max - min) / intervals;
+  let mag = 10 ** Math.floor(Math.log10(raw));
+  const steps = [1, 2, 2.5, 5];
+  let si = steps.findIndex((m) => m * mag >= raw - 1e-12);
+  if (si < 0) { si = 0; mag *= 10; }
+  for (let guard = 0; guard < 40; guard += 1) {
+    const step = steps[si] * mag;
+    const lo = Math.floor(min / step + 1e-9) * step;
+    if (lo + step * intervals >= max - 1e-9) {
+      const ticks = [];
+      for (let q = 0; q <= intervals; q += 1) ticks.push(+(lo + q * step).toFixed(10));
+      return { ticks, lo, hi: lo + step * intervals, step };
+    }
+    si += 1;
+    if (si === steps.length) { si = 0; mag *= 10; }
+  }
+  return niceTicks(min, max, intervals);
+}

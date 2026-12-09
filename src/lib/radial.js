@@ -90,7 +90,7 @@ export function drawRadialPart(items, ctx, kind) {
     if (!total || !v) return;
     const sweep = (v / total) * span;
     const g = vals.filter(Boolean).length > 1 ? gap : 0;
-    items.push({ t: 'arc', cx, cy, r0, r1, a0: a + g / 2, a1: a + sweep - g / 2, fill: catColor(i) });
+    items.push({ t: 'arc', cx, cy, r0, r1, a0: a + g / 2, a1: a + sweep - g / 2, fill: catColor(i), a: 'scale', ai: i, an: vals.length, ox: cx, oy: cy });
     // slice label when the slice is wide enough
     const mid = a + sweep / 2;
     const share = v / total;
@@ -100,7 +100,7 @@ export function drawRadialPart(items, ctx, kind) {
     const txt = `${Math.round(share * 100)}%`;
     const size = Math.max(k * 0.95, Math.min(k * 1.5, (r1 - r0) * 0.3));
     if (sweep * labelR > measure(txt, size, { weight: 500 }) + 16 * s && (r1 - r0) > size * 1.6) {
-      items.push({ t: 'text', x: lx, y: ly + size * 0.36, s: txt, size, w: 500, fill: ctx.onColor(catColor(i)), anchor: 'middle' });
+      items.push({ t: 'text', x: lx, y: ly + size * 0.36, s: txt, size, w: 500, fill: ctx.onColor(catColor(i)), anchor: 'middle', a: 'fade-late' });
     }
     a += sweep;
   });
@@ -116,8 +116,8 @@ export function drawRadialPart(items, ctx, kind) {
     const big = Math.max(k * 1.6, Math.min(r0 * 0.55, k * 3.2));
     const capSize = k * 0.85;
     const ty = semi ? cy - capSize * 1.9 : cy + big * 0.36;
-    items.push({ t: 'text', x: cx, y: ty, s: label, size: big, w: 500, fill: C.text, anchor: 'middle' });
-    items.push({ t: 'text', x: cx, y: ty + k * 1.4, s: caption, size: capSize, w: 400, mono: true, ls: 0.08 * k, fill: C.axisLabel, anchor: 'middle' });
+    items.push({ t: 'text', x: cx, y: ty, s: label, size: big, w: 500, fill: C.text, anchor: 'middle', a: 'fade-late' });
+    items.push({ t: 'text', x: cx, y: ty + k * 1.4, s: caption, size: capSize, w: 400, mono: true, ls: 0.08 * k, fill: C.axisLabel, anchor: 'middle', a: 'fade-late' });
   }
 
   if (leg) legend(items, entries, leg, { k, s, C, column });
@@ -149,9 +149,10 @@ export function drawRadialBars(items, ctx) {
     const r0 = r(i);
     const r1 = r0 + thick;
     const rm = (r0 + r1) / 2;
-    items.push({ t: 'arc', cx, cy, r0, r1, a0: 0, a1: maxAngle, fill: C.grid, opacity: 0.45, cap: true });
+    // rings are stroked circles (round caps) so the sweep can animate via dash offset
+    items.push({ t: 'ring', cx, cy, r: rm, w: thick, frac: maxAngle / TAU, stroke: C.grid, opacity: 0.45 });
     const a1 = maxV ? (vals[i] / maxV) * maxAngle : 0;
-    if (a1 > 0) items.push({ t: 'arc', cx, cy, r0, r1, a0: 0, a1, fill: catColor(i), cap: true });
+    if (a1 > 0) items.push({ t: 'ring', cx, cy, r: rm, w: thick, frac: a1 / TAU, stroke: catColor(i), a: 'sweep', ai: i, an: n });
     // category name at the start of its ring (left of 12 o'clock)
     items.push({ t: 'text', x: cx - thick * 0.6 - 6 * s, y: cy - rm + nameSize * 0.36, s: c, size: nameSize, w: 500, fill: C.text, anchor: 'end' });
     // value just past the end of the arc, along the ring
@@ -160,7 +161,7 @@ export function drawRadialBars(items, ctx) {
     const endAng = a1 + (thick * 0.55 + vw / 2) / rm;
     const px = cx + rm * Math.sin(endAng);
     const py = cy - rm * Math.cos(endAng);
-    if (endAng < maxAngle - vw / rm) items.push({ t: 'text', x: px, y: py + nameSize * 0.36, s: label, size: nameSize, w: 500, mono: true, fill: C.text, anchor: 'middle' });
+    if (endAng < maxAngle - vw / rm) items.push({ t: 'text', x: px, y: py + nameSize * 0.36, s: label, size: nameSize, w: 500, mono: true, fill: C.text, anchor: 'middle', a: 'fade-late', ai: i, an: n });
   });
   if (leg) legend(items, entries, leg, { k, s, C, column });
 }
@@ -209,17 +210,17 @@ export function drawDumbbell(items, ctx) {
     const [va, vb] = vals[i];
     if (Number.isNaN(va) && Number.isNaN(vb)) return;
     if (!Number.isNaN(va) && !Number.isNaN(vb)) {
-      items.push({ t: 'path', pts: [[X(va), cy], [X(vb), cy]], stroke: C.grid, w: Math.max(2 * s, dot * 0.5) });
+      items.push({ t: 'path', pts: [[X(va), cy], [X(vb), cy]], stroke: C.grid, w: Math.max(2 * s, dot * 0.5), a: 'draw', ai: i, an: n });
     }
     const left = Math.min(...[va, vb].filter((v) => !Number.isNaN(v)));
     const right = Math.max(...[va, vb].filter((v) => !Number.isNaN(v)));
     [[va, a.color], [vb, b.color]].forEach(([v, col]) => {
       if (Number.isNaN(v)) return;
-      items.push({ t: 'circle', cx: X(v), cy, r: dot, fill: col, ring: C.bg, rw: Math.max(1.5, 2 * s) });
+      items.push({ t: 'circle', cx: X(v), cy, r: dot, fill: col, ring: C.bg, rw: Math.max(1.5, 2 * s), a: 'pop', ai: i, an: n });
       const atLeft = v === left && left !== right;
       const atRight = v === right || left === right;
-      if (atLeft) items.push({ t: 'text', x: X(v) - dot - 10 * s, y: cy + valSize * 0.36, s: fmt(v), size: valSize, w: 500, mono: true, fill: C.text, anchor: 'end' });
-      else if (atRight) items.push({ t: 'text', x: X(v) + dot + 10 * s, y: cy + valSize * 0.36, s: fmt(v), size: valSize, w: 500, mono: true, fill: C.text });
+      if (atLeft) items.push({ t: 'text', x: X(v) - dot - 10 * s, y: cy + valSize * 0.36, s: fmt(v), size: valSize, w: 500, mono: true, fill: C.text, anchor: 'end', a: 'fade-late', ai: i, an: n });
+      else if (atRight) items.push({ t: 'text', x: X(v) + dot + 10 * s, y: cy + valSize * 0.36, s: fmt(v), size: valSize, w: 500, mono: true, fill: C.text, a: 'fade-late', ai: i, an: n });
     });
   });
 }

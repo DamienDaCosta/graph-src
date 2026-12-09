@@ -15,6 +15,41 @@ export function Section({ title, children }) {
   );
 }
 
+/**
+ * Collapsible group inside a Section (Figma 66:154 closed / 66:200 open):
+ * a 36px card row with label and chevron that expands in place to show
+ * less-used controls. Open state is remembered per browser.
+ */
+export function Subsection({ id, title, defaultOpen = false, children }) {
+  const key = `span-graph:sub:${id}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? defaultOpen : v === '1';
+    } catch {
+      return defaultOpen;
+    }
+  });
+  const toggle = () => {
+    setOpen((o) => {
+      try { localStorage.setItem(key, o ? '0' : '1'); } catch {}
+      return !o;
+    });
+  };
+  const bodyId = `sub-${id}`;
+  return (
+    <div className={`subsection ${open ? 'is-open' : ''}`}>
+      <button type="button" className="subsection-head" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+        <span className="subsection-title">{title}</span>
+        <ChevronDown className={`chev ${open ? '' : 'chev-closed'}`} />
+      </button>
+      <div className="subsection-wrap" id={bodyId} inert={open ? undefined : ''}>
+        <div className="subsection-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 const fmt = (v, decimals) =>
   decimals === 0 ? String(Math.round(v))
   : decimals === 1 ? String(parseFloat(v.toFixed(1))) // trim: 3 not 3.0, but 3.5
